@@ -49,6 +49,8 @@ try {
  const tarjetas=page.locator('article.calificacion-tarjeta')
  await expect(tarjetas.first()).toBeVisible()
  const inicial=await tarjetas.count()
+ const aceptarTodas=page.getByRole('button',{name:/^Aceptar todas las sugerencias/})
+ await expect(aceptarTodas).toBeDisabled()
  await expect(page.getByRole('heading',{name:'JERS identidad privada 0'}).first()).toBeVisible()
  await expect(page.getByRole('heading',{name:'JERS identidad privada 1'}).first()).toBeVisible()
  await expect(page.getByText('OTRA identidad privada 0')).toHaveCount(0)
@@ -68,6 +70,10 @@ try {
  await tarjetas.first().getByRole('button',{name:'Pedir autocalificación',exact:true}).click()
  await expect(tarjetas.first().getByText('Propuesta de prueba')).toBeVisible()
  await expect(tarjetas).toHaveCount(inicial)
+ await aceptarTodas.click()
+ const aceptarDialogo=page.getByRole('dialog',{name:'Aceptar todas las sugerencias'})
+ await expect(aceptarDialogo).toContainText('1 de '+inicial+' notas pendientes')
+ await aceptarDialogo.getByRole('button',{name:'Cancelar'}).click()
  const revisar=await rpc('admin_revision_resumen',{p_sesion:jers,p_etapa:meta.etapa})
  if(revisar.preguntas.some(q=>q.revisadas))throw Error('Generar una sugerencia cambió notas')
  await tarjetas.first().getByRole('button',{name:'Aceptar sugerencia'}).click()
@@ -89,9 +95,34 @@ try {
  await expect(tarjetas).toHaveCount(inicial-2)
  if(propuestas!==inicial-1)throw Error('La solicitud de propuestas repitió respuestas')
  if(await page.evaluate(()=>globalThis.document.documentElement.scrollWidth>globalThis.innerWidth))throw Error('Desbordamiento en móvil')
+ ok('prepara todas las propuestas de la sesión en móvil')
+
+ let primeraSolicitud, repetida=false
+ await page.route('**/rest/v1/rpc/admin_revision_tarjeta_guardar',async route=>{
+  const solicitud=route.request().postDataJSON().p_solicitud
+  if(primeraSolicitud){
+   if(solicitud===primeraSolicitud)repetida=true
+   return route.continue()
+  }
+  primeraSolicitud=solicitud
+  const res=await route.fetch()
+  if(!res.ok())return route.fulfill({response:res})
+  await route.abort('failed')
+ })
+ await aceptarTodas.click()
+ await expect(aceptarDialogo).toContainText((inicial-2)+' de '+(inicial-2)+' notas pendientes')
+ await aceptarDialogo.getByRole('button',{name:'Confirmar y guardar'}).click()
+ await expect(tarjetas).toHaveCount(1)
+ await expect(page.getByRole('status')).toContainText('Sugerencias confirmadas: '+(inicial-3)+' de '+(inicial-2))
+ await aceptarTodas.click()
+ await aceptarDialogo.getByRole('button',{name:'Confirmar y guardar'}).click()
+ await expect(page.getByRole('heading',{name:'Todo calificado'})).toBeVisible()
+ if(!repetida || propuestas!==inicial-1)throw Error('El reintento no reutilizó el guardado o volvió a pedir propuestas')
+ const final=await rpc('admin_revision_resumen',{p_sesion:jers,p_etapa:meta.etapa})
+ if(final.preguntas.reduce((total,q)=>total+q.revisadas,0)!==inicial)throw Error('Las notas de la sesión no se confirmaron')
  const ajena=await rpc('admin_revision_resumen',{p_sesion:otra,p_etapa:meta.etapa})
  if(ajena.preguntas.some(q=>q.revisadas))throw Error('Se alteraron notas de otra sociedad')
- ok('prepara propuestas de la sesión en móvil y conserva las otras sociedades')
+ ok('acepta todas las propuestas, recupera un acuse perdido y conserva las otras sociedades')
  if(errores.length)throw Error(errores.join(' | '))
  await writeFile(dir+'/verificacion-ui.json',JSON.stringify({checks,errores,solicitudesSimuladas:propuestas},null,2))
 } finally {await browser.close()}

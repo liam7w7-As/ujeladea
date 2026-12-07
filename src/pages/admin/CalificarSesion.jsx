@@ -11,6 +11,10 @@ import NavAdmin from '../../components/NavAdmin'
 
 const POR_PAGINA = 20
 
+function puntosSugeridos(propuesta) {
+  return propuesta.criterios.map(c => c.puntos)
+}
+
 function TarjetaCalificacion({ respuesta, propuesta, solicitar, guardar, lote }) {
   const { participante, pregunta, texto } = respuesta
   const criterios = criteriosRevision(pregunta)
@@ -19,16 +23,12 @@ function TarjetaCalificacion({ respuesta, propuesta, solicitar, guardar, lote })
   const [editando, setEditando] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
-  const envio = useRef(null)
-
   async function confirmar(valores, observacion) {
     if (guardando || lote || !validarPuntosRevision(valores, pregunta)) return
-    const huella = JSON.stringify([valores, observacion])
-    if (envio.current?.huella !== huella) envio.current = { huella, solicitud: crypto.randomUUID() }
     setGuardando(true)
     setError('')
     try {
-      await guardar(respuesta, valores, observacion, envio.current.solicitud)
+      await guardar(respuesta, valores, observacion)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -38,7 +38,7 @@ function TarjetaCalificacion({ respuesta, propuesta, solicitar, guardar, lote })
 
   const sugerencia = propuesta?.datos
   const generando = propuesta?.estado === 'cargando'
-  const propuestaPuntos = sugerencia?.criterios.map(c => c.puntos)
+  const propuestaPuntos = sugerencia ? puntosSugeridos(sugerencia) : null
   return <article className="card calificacion-tarjeta">
     <header className="calificacion-cabecera">
       <h2>{participante}</h2>
@@ -59,6 +59,7 @@ function TarjetaCalificacion({ respuesta, propuesta, solicitar, guardar, lote })
         <button className="btn btn-secondary" disabled={guardando} onClick={() => setEditando(!editando)}>{editando ? 'Ocultar corrección manual' : 'Calificar manualmente'}</button>
       </div>
       {propuesta?.error && <p className="alert alert-error" role="alert">{propuesta.error}</p>}
+      {propuesta?.errorGuardado && <p className="alert alert-error" role="alert">{propuesta.errorGuardado}</p>}
       {sugerencia && <section className="jurado-propuesta">
         <h4>Propuesta de autocalificación · {sugerencia.puntaje} / {pregunta.maximo}</h4>
         <p>{sugerencia.justificacion}</p>
@@ -93,12 +94,14 @@ function CentroEvaluacion({ id, etapa }) {
   const [actualizacion, setActualizacion] = useState(0)
   const [pagina, setPagina] = useState(0)
   const [propuestas, setPropuestas] = useState({})
-  const [confirmarLote, setConfirmarLote] = useState(false)
+  const [confirmarLote, setConfirmarLote] = useState(null)
   const [lote, setLote] = useState(null)
   const [mensajeLote, setMensajeLote] = useState('')
+  const [guardadosEnCurso, setGuardadosEnCurso] = useState(0)
   const [instancia] = useState(() => crypto.randomUUID())
   const activo = useRef(false)
   const solicitudes = useRef(new Set())
+  const envios = useRef(new Map())
 
   useEffect(() => {
     activo.current = true
@@ -119,6 +122,9 @@ function CentroEvaluacion({ id, etapa }) {
   const paginas = Math.max(1, Math.ceil((respuestas?.length || 0) / POR_PAGINA))
   const actual = Math.min(pagina, paginas - 1)
   const porSugerir = (respuestas || []).filter(r => !propuestas[r.id]?.datos && propuestas[r.id]?.estado !== 'cargando')
+  const porAceptar = (respuestas || []).filter(r => propuestas[r.id]?.datos)
+  const generando = Object.values(propuestas).some(p => p.estado === 'cargando')
+  const loteOcupado = Boolean(lote) || guardadosEnCurso > 0 || generando
 
   async function sugerir(respuesta) {
     if (solicitudes.current.has(respuesta.id)) return false
@@ -139,11 +145,11 @@ function CentroEvaluacion({ id, etapa }) {
 
   async function sugerirTodas() {
     const cola = porSugerir
-    setConfirmarLote(false)
+    setConfirmarLote(null)
     setMensajeLote('')
     for (const [i, respuesta] of cola.entries()) {
       if (!activo.current) return
-      setLote({ actual: i + 1, total: cola.length })
+      setLote({ tipo: 'sugerir', actual: i + 1, total: cola.length })
       if (!await sugerir(respuesta)) {
         if (activo.current) setMensajeLote('Se detuvo la autocalificación. Revisa el mensaje en la respuesta correspondiente.')
         break
@@ -152,13 +158,47 @@ function CentroEvaluacion({ id, etapa }) {
     if (activo.current) setLote(null)
   }
 
-  async function guardar(respuesta, puntos, comentario, solicitud) {
-    const { error } = await supabase.rpc('admin_revision_tarjeta_guardar', {
-      p_sesion: id, p_etapa: etapa.id, p_respuesta: respuesta.id, p_instancia: instancia,
-      p_revision: respuesta.revision, p_puntos: puntos, p_comentario: comentario, p_solicitud: solicitud,
-    })
-    if (error) throw error
-    setEstado(prev => ({ ...prev, respuestas: prev.respuestas?.filter(r => r.id !== respuesta.id) }))
+  async function guardar(respuesta, puntos, comentario) {
+    const huella = JSON.stringify([respuesta.revision, puntos, comentario])
+    if (envios.current.get(respuesta.id)?.huella !== huella) {
+      envios.current.set(respuesta.id, { huella, solicitud: crypto.randomUUID() })
+    }
+    const { solicitud } = envios.current.get(respuesta.id)
+    setGuardadosEnCurso(n => n + 1)
+    try {
+      const { error } = await supabase.rpc('admin_revision_tarjeta_guardar', {
+        p_sesion: id, p_etapa: etapa.id, p_respuesta: respuesta.id, p_instancia: instancia,
+        p_revision: respuesta.revision, p_puntos: puntos, p_comentario: comentario, p_solicitud: solicitud,
+      })
+      if (error) throw error
+      envios.current.delete(respuesta.id)
+      setEstado(prev => ({ ...prev, respuestas: prev.respuestas?.filter(r => r.id !== respuesta.id) }))
+    } finally {
+      setGuardadosEnCurso(n => n - 1)
+    }
+  }
+
+  async function aceptarTodas() {
+    const cola = porAceptar
+    setConfirmarLote(null)
+    setMensajeLote('')
+    let guardadas = 0
+    for (const [i, respuesta] of cola.entries()) {
+      if (!activo.current) return
+      setLote({ tipo: 'aceptar', actual: i + 1, total: cola.length })
+      const sugerencia = propuestas[respuesta.id].datos
+      try {
+        await guardar(respuesta, puntosSugeridos(sugerencia), sugerencia.justificacion.slice(0, 1500))
+        guardadas++
+      } catch (err) {
+        setPropuestas(prev => ({ ...prev, [respuesta.id]: { ...prev[respuesta.id], errorGuardado: err.message } }))
+      }
+    }
+    if (activo.current) {
+      setLote(null)
+      setMensajeLote(guardadas === cola.length ? 'Sugerencias guardadas: ' + guardadas + '.' :
+        'Sugerencias confirmadas: ' + guardadas + ' de ' + cola.length + '. Revisa las respuestas que siguen pendientes.')
+    }
   }
 
   return <><NavAdmin /><main className="admin-content calificacion-centro">
@@ -169,10 +209,16 @@ function CentroEvaluacion({ id, etapa }) {
     {error && <p className="alert alert-error" role="alert">{error}</p>}
     {!error && !respuestas && <p role="status">Cargando respuestas…</p>}
     {(error || respuestas) && <div className="etapa-actions">
-      {respuestas?.length > 0 && <button className="btn btn-primary" disabled={Boolean(lote) || !porSugerir.length || Object.values(propuestas).some(p => p.estado === 'cargando')} onClick={() => setConfirmarLote(true)}>
-        <Brain size={16} />{lote ? 'Preparando ' + lote.actual + ' / ' + lote.total : 'Pedir autocalificación para todas'}
-      </button>}
-      <button className="btn btn-secondary" disabled={Boolean(lote)} onClick={() => { setPropuestas({}); setMensajeLote(''); setActualizacion(n => n + 1) }}>Actualizar</button>
+      {respuestas?.length > 0 && <>
+        <button className="btn btn-primary" disabled={loteOcupado || !porSugerir.length} onClick={() => setConfirmarLote('sugerir')}>
+          <Brain size={16} />{lote?.tipo === 'sugerir' ? 'Preparando ' + lote.actual + ' / ' + lote.total : 'Pedir autocalificación para todas'}
+        </button>
+        <button className="btn btn-secondary" disabled={loteOcupado || !porAceptar.length} onClick={() => setConfirmarLote('aceptar')}>
+          <Check size={16} />{lote?.tipo === 'aceptar' ? 'Guardando ' + lote.actual + ' / ' + lote.total :
+            'Aceptar todas las sugerencias' + (porAceptar.length ? ' (' + porAceptar.length + ')' : '')}
+        </button>
+      </>}
+      <button className="btn btn-secondary" disabled={loteOcupado} onClick={() => { setPropuestas({}); setMensajeLote(''); setActualizacion(n => n + 1) }}>Actualizar</button>
     </div>}
     {mensajeLote && <p role="status">{mensajeLote}</p>}
     {respuestas?.length === 0 && <section className="card etapa-empty"><h2>Todo calificado</h2><p>Esta sesión no tiene respuestas pendientes.</p></section>}
@@ -184,12 +230,14 @@ function CentroEvaluacion({ id, etapa }) {
       <span>Página {actual + 1} de {paginas}</span>
       <button className="btn btn-secondary" disabled={actual + 1 === paginas} onClick={() => setPagina(actual + 1)}>Siguiente</button>
     </nav>}
-    {confirmarLote && <DialogoEtapa onClose={() => setConfirmarLote(false)}>
-      <h2 id="confirmar-etapa-titulo">Pedir autocalificación</h2>
-      <p>Se prepararán propuestas para {porSugerir.length} respuestas de esta sesión. Podrás revisarlas y confirmar cada nota.</p>
+    {confirmarLote && <DialogoEtapa onClose={() => setConfirmarLote(null)}>
+      <h2 id="confirmar-etapa-titulo">{confirmarLote === 'aceptar' ? 'Aceptar todas las sugerencias' : 'Pedir autocalificación'}</h2>
+      {confirmarLote === 'aceptar' ? <p>Se usarán las propuestas generadas para guardar {porAceptar.length} de {respuestas.length} notas pendientes de esta sesión.</p> :
+        <p>Se prepararán propuestas para {porSugerir.length} respuestas de esta sesión. Podrás confirmar las notas desde cada tarjeta o en conjunto.</p>}
       <div className="etapa-actions">
-        <button className="btn btn-secondary" onClick={() => setConfirmarLote(false)}>Cancelar</button>
-        <button className="btn btn-primary" onClick={sugerirTodas}>Preparar propuestas</button>
+        <button className="btn btn-secondary" onClick={() => setConfirmarLote(null)}>Cancelar</button>
+        {confirmarLote === 'aceptar' ? <button className="btn btn-primary" onClick={aceptarTodas}>Confirmar y guardar</button> :
+          <button className="btn btn-primary" onClick={sugerirTodas}>Preparar propuestas</button>}
       </div>
     </DialogoEtapa>}
   </main></>

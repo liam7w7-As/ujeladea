@@ -119,7 +119,7 @@ La función usa la API Responses de OpenAI con salida estructurada y `store: fal
 
 ### Centro de Evaluación
 
-Cada sesión finalizada muestra las respuestas escritas pendientes por participante, con referencia y rúbrica de la pregunta asignada. La migración `20261207135852_calificacion_por_tarjeta.sql` añade el guardado individual con los controles de la revisión existente: versión de la nota, reservas activas, auditoría y transacciones. Las propuestas se pueden preparar individualmente o para la sesión, y se guardan al confirmar cada calificación.
+Cada sesión finalizada muestra las respuestas escritas pendientes por participante, con referencia y rúbrica de la pregunta asignada. La migración `20261207135852_calificacion_por_tarjeta.sql` añade el guardado individual con los controles de la revisión existente: versión de la nota, reservas activas, auditoría y transacciones. Las propuestas se pueden preparar y aceptar por tarjeta o en conjunto para esa sesión. La aceptación en conjunto usa el mismo guardado por respuesta y deja disponibles para reintento las que queden sin confirmación.
 
 El límite de la aplicación sigue siendo **US$5 acumulados para Efesios**. Las reservas concurrentes se cuentan antes de generar y se liquidan a partir del uso en tokens y las tarifas estándar de los modelos aprobados. Si falta el uso, se cobra la reserva completa. La caché se identifica por respuesta, revisión, versión del evaluador y modelos aprobados. Cada modelo admite hasta 1.100 tokens de salida y 22 segundos por intento. Los errores de credenciales o cuota global detienen el respaldo. La revisión manual sigue disponible cuando se agota el límite o no hay autocalificación configurada.
 
