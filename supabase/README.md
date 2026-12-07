@@ -109,28 +109,21 @@ El servidor conserva al vencer o al cerrar la sesión el último borrador que re
 
 Los códigos de recuperación se almacenan con SHA-256 en una tabla privada con RLS. Tras consumir el código, el dispositivo anterior deja de tener acceso al intento. La recuperación no reabre un intento terminado ni restablece el plazo.
 
-## Sugerencias de IA en servidor
+## Autocalificación en servidor
 
 `supabase/functions/sugerir-calificacion` mantiene `verify_jwt = true`, verifica de nuevo al usuario mediante `auth.getUser` y exige `app_metadata.role = "admin"`. Usa el JWT del administrador y la clave pública para consultar la RPC de contexto bajo sus permisos. Solo después usa la credencial de servicio del servidor para reservar y liquidar presupuesto: esas dos RPC no están concedidas al navegador, ni siquiera al administrador.
 
 La función acepta exclusivamente un ID de respuesta y carga texto, referencia y rúbrica del servidor. Envía al proveedor únicamente ese contenido, sin nombre, sociedad o identificadores personales. Exige JSON estructurado, un resultado entero acotado para cada criterio y salida completa; deriva el total y rechaza criterios repetidos o ausentes. Nunca escribe notas. Los errores no se convierten en cero y no se devuelven credenciales ni errores completos del proveedor.
 
-Las variables están documentadas en `supabase/functions/.env.example`: `OPENROUTER_API_KEY`, `OPENROUTER_MODELS` (hasta tres IDs explícitos separados por coma) y `EXAM_ALLOWED_ORIGINS`. El singular `OPENROUTER_MODEL` se acepta para compatibilidad. Supabase proporciona `SUPABASE_SERVICE_ROLE_KEY` a la función; nunca se envía al cliente. No se usa prefijo VITE_. Sin configuración, la revisión manual sigue funcionando.
+La función usa la API Responses de OpenAI con salida estructurada y `store: false`. Las variables de servidor se documentan en `supabase/functions/.env.example`: `OPENAI_API_KEY`, `OPENAI_MODELS` opcional y `EXAM_ALLOWED_ORIGINS`. El orden predeterminado es `gpt-6-luna` y `gpt-5.4-mini-2026-03-17` como respaldo. `OPENAI_MODELS` puede restringir o reordenar esos modelos. Supabase proporciona `SUPABASE_SERVICE_ROLE_KEY` a la función.
 
-### Configuración de la nueva mesa
+### Centro de Evaluación
 
-`20261105165405_revision_jurado_autocalificacion.sql` está aplicada en producción desde el 5 de noviembre de 2026. No recalifica datos: añade metadatos de revisión y tablas privadas con RLS, sin acceso directo del cliente. Sus wrappers públicos son invoker. La clave de agrupación incluye el origen y la instantánea de la pregunta; las posiciones aleatorias del examen no se usan para agrupar. Todas las operaciones de corrección validan sesión y etapa. Los borradores se guardan en sessionStorage por usuario/sesión/respuesta/revisión y luego en servidor; si el almacenamiento local está bloqueado, los cambios aún requieren llegar al servidor para sobrevivir a un cierre abrupto.
+Cada sesión finalizada muestra las respuestas escritas pendientes por participante, con referencia y rúbrica de la pregunta asignada. La migración `20261207135852_calificacion_por_tarjeta.sql` añade el guardado individual con los controles de la revisión existente: versión de la nota, reservas activas, auditoría y transacciones. Las propuestas se pueden preparar individualmente o para la sesión, y se guardan al confirmar cada calificación.
 
-El límite aprobado para Efesios es **US$5 total**, sin reinicio. Las reservas concurrentes cuentan antes de generar; se solicita el detalle de uso y el coste devuelto por OpenRouter se liquida al terminar. Si el coste no se conoce, se cuenta toda la reserva de forma conservadora. Una reserva interrumpida no se devuelve como crédito gratuito. La caché se identifica por respuesta, revisión, versión del evaluador y lista de modelos aprobados; una segunda consulta con esa configuración no repite la generación. No se agrupan notas ni se aprueban varias respuestas a la vez.
+El límite de la aplicación sigue siendo **US$5 acumulados para Efesios**. Las reservas concurrentes se cuentan antes de generar y se liquidan a partir del uso en tokens y las tarifas estándar de los modelos aprobados. Si falta el uso, se cobra la reserva completa. La caché se identifica por respuesta, revisión, versión del evaluador y modelos aprobados. Cada modelo admite hasta 1.100 tokens de salida y 22 segundos por intento. Los errores de credenciales o cuota global detienen el respaldo. La revisión manual sigue disponible cuando se agota el límite o no hay autocalificación configurada.
 
-Para habilitar la IA después del despliegue:
-
-1. Crear una clave **dedicada** de OpenRouter con límite vitalicio de hasta US$5 y sin reinicio automático. El servidor comprueba `GET /api/v1/key` antes de cualquier inferencia; una clave ilimitada, agotada o con límite periódico se rechaza. No reutilizar claves expuestas en otro frontend ni pegarlas en el chat.
-2. Guardar la clave y los IDs de modelos como secretos de la Edge Function en el dashboard de `torneo-inela`, nunca en las variables VITE del sitio. Incluir `https://efesios.ujeladea.org` en los orígenes permitidos.
-3. Elegir los modelos mediante una muestra de correcciones pastorales ya revisadas (respuestas completas, parciales, equivalentes, erróneas y ambiguas), comparar sus propuestas por criterio y configurar solo los aprobados. Que un modelo sea de pago no demuestra que califique mejor. No se ha certificado todavía un modelo con el banco real.
-4. La migración y `sugerir-calificacion` ya están desplegadas. Después de configurar secretos y modelos, verificar permisos, Auth, CORS y caché en la función real antes de usarla para calificar. Este desarrollo no ha consumido OpenRouter.
-
-Los intentos están limitados a tres modelos, 1.100 tokens de salida y 22 segundos por generación. Se filtran proveedores con JSON estricto, sin recopilación de datos declarada y precio de hasta US$2 por millón de tokens de entrada, US$10 de salida y cero cargo por petición. Un modelo que no disponga de un proveedor compatible puede fallar; no se elimina el filtro para forzar el consumo. Los errores 401/402/403 detienen el respaldo. El presupuesto puede agotarse antes de revisar todas las respuestas; la corrección manual continúa disponible.
+Para habilitar la autocalificación, guarda `OPENAI_API_KEY` en los secretos de Edge Functions de `torneo-inela`, aplica la migración y despliega `sugerir-calificacion`. Después verifica una propuesta con una respuesta de prueba antes de usarla en el torneo.
 
 Referencias: [secretos de Supabase](https://supabase.com/docs/guides/functions/secrets), [salida estructurada](https://openrouter.ai/docs/guides/features/structured-outputs), [selección de proveedor y precios máximos](https://openrouter.ai/docs/guides/routing/provider-selection), [consulta de límites de la clave](https://openrouter.ai/docs/api-reference/limits).
 

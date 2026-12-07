@@ -5,6 +5,19 @@ export function validarPuntosRevision(puntos, grupo) {
   const criterios = criteriosRevision(grupo)
   return Array.isArray(puntos) && puntos.length === criterios.length && puntos.every((n, i) => Number.isInteger(n) && n >= 0 && n <= criterios[i].puntos)
 }
+
+export function pendientesParaCalificar(datos) {
+  const personas = new Map(datos.participantes.map(p => [p.id, p.nombre]))
+  const preguntas = new Map(datos.intento_preguntas.map(q => [q.id, q]))
+  return datos.respuestas.flatMap(r => {
+    if (r.calificado_por !== 'pendiente_ia' && r.puntaje_obtenido !== null) return []
+    const q = preguntas.get(r.intento_pregunta_id)
+    const participante = personas.get(r.participante_id)
+    if (!q || !participante || q.tipo === 'multiple') return []
+    return [{ id: r.id, participante, texto: r.respuesta_dada, revision: r.revision_calificacion,
+      pregunta: { texto: q.texto, referencia: q.respuesta_correcta, maximo: q.puntaje, tipo: q.tipo, rubrica: q.rubrica } }]
+  }).sort((a, b) => a.participante.localeCompare(b.participante, 'es') || a.pregunta.texto.localeCompare(b.pregunta.texto, 'es') || a.id.localeCompare(b.id))
+}
 export function instanciaRevision(storage, recarga = false) {
   const clave = 'ujeladea_jurado_instancia'
   let id

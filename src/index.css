@@ -607,6 +607,20 @@ a:hover {
 .etapa-results-table thead th { font-size: .72rem; color: var(--color-text-secondary); font-weight: 500; }
 .etapa-results-table small { display: block; color: var(--color-text-secondary); font-size: .7rem; font-weight: 400; }
 
+.calificacion-centro { max-width: 960px; }
+.calificacion-lista { display: grid; gap: 16px; margin-block: 20px; }
+.calificacion-tarjeta { padding: 0; overflow: hidden; }
+.calificacion-cabecera { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; padding: 14px 20px; border-bottom: 1px solid var(--color-border); }
+.calificacion-cabecera h2 { font-size: 1.05rem; color: var(--color-accent); }
+.calificacion-cabecera span { color: var(--color-text-secondary); font-size: .85rem; }
+.calificacion-contenido { display: grid; gap: 14px; padding: clamp(14px, 3vw, 20px); }
+.calificacion-contenido h3 { font-size: 1.05rem; }
+.calificacion-contenido h4 { font-size: .88rem; margin-bottom: 6px; }
+.calificacion-contenido details { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: 10px 12px; }
+.calificacion-contenido summary { cursor: pointer; }
+.calificacion-contenido .jurado-propuesta { margin: 0; }
+.calificacion-contenido .jurado-propuesta ul { margin: 0 0 12px; padding-left: 18px; }
+
 .etapa-modal { margin: auto; color: var(--color-text-primary); max-height: 90vh; overflow-y: auto; }
 .etapa-modal::backdrop { background: rgba(0,0,0,.75); backdrop-filter: blur(4px); }
 @media (max-width: 900px) { .admin-links { flex: 1 0 100%; min-width: 0; } }

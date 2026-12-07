@@ -35,6 +35,28 @@ async function fixture() {
  return {db,e,sesiones,respuestas,users,jurado2,instancias,rpc,resumen,grupo,next,draft,save,service}
 }
 
+test('la tarjeta de calificación conserva el alcance por sesión, las reservas y la confirmación idempotente', async()=>{
+ const { db,e,rpc,sesiones,respuestas,users,instancias,next }=await fixture()
+ try {
+  const args=[sesiones[0],e.id,respuestas[0],instancias[1],0,'[1,0,1]','Referencia revisada',randomUUID()]
+  const guardar=(...params)=>rpc('admin_revision_tarjeta_guardar',...params)
+  await assert.rejects(guardar(args),{code:'42501'})
+  await asRole(db,'authenticated',adminClaims,()=>db.query("UPDATE public.sesiones SET estado='finalizado' WHERE id=ANY($1::uuid[])",[sesiones]))
+  await assert.rejects(guardar(args,{sub:users[0],is_anonymous:true}),{code:'42501'})
+  await assert.rejects(guardar([sesiones[1],...args.slice(1)]),{code:'42501'})
+  assert.equal((await next()).id,respuestas[0])
+  await assert.rejects(guardar(args),{code:'55P03'})
+  args[3]=instancias[0]
+  await assert.rejects(guardar([...args.slice(0,5),'[9,0,1]',...args.slice(6)]),/Puntaje|Criterio/)
+  const nota=await guardar(args)
+  assert.equal(nota.puntaje,2)
+  assert.deepEqual(await guardar(args),nota)
+  await assert.rejects(guardar([...args.slice(0,-1),randomUUID()]),{code:'40001'})
+  assert.equal((await db.query('SELECT puntaje_total FROM public.participantes p JOIN public.respuestas r ON r.participante_id=p.id WHERE r.id=$1',[respuestas[0]])).rows[0].puntaje_total,2)
+  assert.equal((await db.query("SELECT count(*)::int n FROM public.incidencias_examen WHERE tipo='calificacion'")).rows[0].n,1)
+ } finally {await db.close()}
+})
+
 test('un administrador puede excluir y restaurar un intento de Efesios con auditoría y sin editar sus notas',async()=>{
  const f=await fixture(), {db,e,rpc,sesiones,respuestas,users,next,draft,save,service}=f
  try {

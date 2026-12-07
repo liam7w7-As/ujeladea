@@ -1,74 +1,202 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { Brain, Save, RefreshCw, CheckCheck, HelpCircle } from 'lucide-react'
+import { Link, useParams } from 'react-router-dom'
+import { Brain, Check, Save } from 'lucide-react'
 import { useEtapa } from '../../context/etapa-context'
-import { useExamen } from '../../context/ExamenContext'
-import useRevisionJurado from '../../hooks/useRevisionJurado'
-import { criteriosRevision } from '../../lib/revision-jurado'
+import { supabase } from '../../lib/supabase'
+import { cargarDatosSesion, datosVigentes, sesionConSociedad } from '../../lib/etapas'
+import { criteriosRevision, validarPuntosRevision, pendientesParaCalificar } from '../../lib/revision-jurado'
+import { solicitarSugerencia } from '../../lib/ai'
+import DialogoEtapa from '../../components/DialogoEtapa'
 import NavAdmin from '../../components/NavAdmin'
 
-const modos = [['pendientes', 'Pendientes'], ['consulta', 'Consulta'], ['revisadas', 'Segunda revisión']]
-export default function CalificarSesion() {
-  const { id } = useParams(), { etapa } = useEtapa(), { usuario } = useExamen(), navigate = useNavigate()
-  const { estado: s, control } = useRevisionJurado(id, etapa.id, usuario?.user.id)
-  const [atajos, setAtajos] = useState(false)
-  const respuestaHeading = useRef(null)
-  useEffect(() => {
-    if (s?.item?.id) {
-      respuestaHeading.current?.focus({ preventScroll: true })
-      respuestaHeading.current?.scrollIntoView({ block: 'start' })
+const POR_PAGINA = 20
+
+function TarjetaCalificacion({ respuesta, propuesta, solicitar, guardar, lote }) {
+  const { participante, pregunta, texto } = respuesta
+  const criterios = criteriosRevision(pregunta)
+  const [puntos, setPuntos] = useState(() => criterios.map(() => null))
+  const [comentario, setComentario] = useState('')
+  const [editando, setEditando] = useState(false)
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const envio = useRef(null)
+
+  async function confirmar(valores, observacion) {
+    if (guardando || lote || !validarPuntosRevision(valores, pregunta)) return
+    const huella = JSON.stringify([valores, observacion])
+    if (envio.current?.huella !== huella) envio.current = { huella, solicitud: crypto.randomUUID() }
+    setGuardando(true)
+    setError('')
+    try {
+      await guardar(respuesta, valores, observacion, envio.current.solicitud)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setGuardando(false)
     }
-  }, [s?.item?.id])
-  const grupo = s?.resumen?.preguntas.find(g => g.clave === s.grupo)
-  const criterios = criteriosRevision(grupo)
-  const bloqueado = !s || s.ocupado || s.commitPendiente || s.conflicto
-  const pendientes = s?.resumen?.preguntas.reduce((n, g) => n + g.pendientes, 0) || 0
-  const consultas = s?.resumen?.preguntas.reduce((n, g) => n + g.consultas, 0) || 0
-  const total = s?.puntos.reduce((n, p) => n + (p ?? 0), 0) || 0
-  async function volver(e) {
-    e.preventDefault()
-    if (s?.commitPendiente) return
-    if (await control.current?.salir()) navigate('/admin/sesion/' + id + '/resultados')
   }
-  function teclado(e) {
-    if (!atajos || !e.ctrlKey || e.key !== 'Enter' || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.isComposing) return
-    e.preventDefault()
-    void control.current?.guardar()
-  }
-  return <><NavAdmin/><main className="admin-content jurado" onKeyDown={teclado}>
-    <div className="etapa-heading"><div><p className="eyebrow">Jurado · {etapa.libro}</p><h1>Corrección por pregunta</h1><p>{s?.resumen?.sociedad || 'Cargando sociedad…'} · Solo respuestas de esta sesión</p></div><button className="btn btn-secondary" onClick={volver} disabled={!s || s.ocupado || s.commitPendiente}>Volver a resultados</button></div>
-    <p className="etapa-help">La identidad está oculta. Aplica la rúbrica aprobada y acepta respuestas equivalentes. Cada nota requiere tu confirmación.</p>
-    <div className="jurado-estado"><span><strong>{pendientes}</strong> por calificar</span><span><strong>{consultas}</strong> en consulta</span><label><input type="checkbox" checked={atajos} onChange={e => setAtajos(e.target.checked)}/> Activar Ctrl + Enter para guardar (fuera de campos de texto)</label></div>
-    {s?.error && <div className="alert alert-error" role="alert">{s.error}{s.conflicto && <><p>Conservamos tu borrador local. Recarga para revisar el estado actual antes de continuar.</p><button className="btn btn-secondary" disabled={s.ocupado} onClick={() => control.current.iniciar()}>Recargar respuestas</button></>}</div>}
-    {!s?.resumen ? <div role="status"><p>{s?.commitPendiente ? 'Hay un envío sin confirmar. Reintenta para comprobar su resultado.' : 'Cargando la mesa de revisión…'}</p>{s?.error && <button className="btn btn-secondary" disabled={s.ocupado} onClick={() => control.current.iniciar()}>Reintentar conexión</button>}</div> : <>
-      <div className="jurado-filtros card">
-        <label className="form-label">Pregunta a revisar<select aria-label="Pregunta a revisar" className="form-input" value={s.grupo} disabled={bloqueado} onChange={e => control.current.cambiar(e.target.value, s.modo)}>{s.resumen.preguntas.map((g, i) => <option key={g.clave} value={g.clave}>{i + 1}. {g.tipo === 'contexto' ? 'Contexto' : 'Respuesta'} · {g.pendientes} pendientes · {g.texto.slice(0, 85)}</option>)}</select></label>
-        <label className="form-label">Cola<select aria-label="Cola" className="form-input" value={s.modo} disabled={bloqueado} onChange={e => control.current.cambiar(s.grupo, e.target.value)}>{modos.map(([valor, texto]) => <option value={valor} key={valor}>{texto}</option>)}</select></label>
-        <button className="btn btn-secondary" disabled={bloqueado} onClick={() => control.current.cambiar(s.grupo, s.modo)}><RefreshCw size={16}/>Actualizar</button>
+
+  const sugerencia = propuesta?.datos
+  const generando = propuesta?.estado === 'cargando'
+  const propuestaPuntos = sugerencia?.criterios.map(c => c.puntos)
+  return <article className="card calificacion-tarjeta">
+    <header className="calificacion-cabecera">
+      <h2>{participante}</h2>
+      <span>{pregunta.tipo === 'contexto' ? 'Contexto' : 'Respuesta abierta'} · {pregunta.maximo} puntos</span>
+    </header>
+    <div className="calificacion-contenido">
+      <h3 className="revision-texto">{pregunta.texto}</h3>
+      <details>
+        <summary>Ver respuesta de referencia</summary>
+        <p className="revision-texto">{pregunta.referencia}</p>
+      </details>
+      <div>
+        <h4>Respuesta del joven</h4>
+        <div className="jurado-texto revision-texto">{texto || 'Sin texto de respuesta.'}</div>
       </div>
-      {!s.resumen.preguntas.length ? <section className="card etapa-empty"><h2>No hay respuestas escritas en esta sesión</h2></section> : <div className="jurado-mesa">
-        <aside className="card jurado-referencia"><p className="eyebrow">{grupo?.tipo === 'contexto' ? 'Contexto' : 'Respuesta abierta'} · {grupo?.maximo} puntos</p><h2>Pregunta</h2><p className="revision-texto">{grupo?.texto}</p><details open><summary>Referencia aprobada para el jurado</summary><p className="revision-texto">{grupo?.referencia}</p></details><p className="jurado-ayuda">El orden de la prueba puede variar. Aquí se agrupan las respuestas a la misma pregunta de esta sociedad.</p></aside>
-        <section className="card jurado-respuesta" aria-busy={s.ocupado}>
-          {!s.item ? <div className="etapa-empty"><h2>{s.ocupado ? 'Preparando respuesta…' : 'No hay respuestas disponibles en esta cola'}</h2><p>Las respuestas reservadas por otro jurado aparecerán cuando se liberen. Puedes cambiar de pregunta o actualizar.</p></div> : <>
-            <div className="jurado-respuesta-heading"><h2 ref={respuestaHeading} tabIndex={-1}>Respuesta del participante</h2><span className="eyebrow">Revisión individual · {s.item.id.slice(-6)}</span></div>
-            {!s.item.pendiente && <p className="etapa-aviso">Segunda revisión · Nota guardada: {s.item.puntaje_anterior} / {grupo.maximo}. Los cambios quedan auditados.</p>}
-            {s.item.consulta && <p className="etapa-aviso">En consulta: {s.item.motivo_consulta || 'Requiere otra revisión del jurado.'}</p>}
-            <div className="jurado-texto revision-texto">{s.item.texto || 'Sin texto de respuesta.'}</div>
-            <fieldset className="jurado-criterios" disabled={bloqueado}><legend>Criterios de la rúbrica</legend>
-              {criterios.map((c, i) => <div className="jurado-criterio" key={i}><p><strong>{i + 1}.</strong> {c.criterio}</p><div className="jurado-puntos" role="group" aria-label={'Criterio ' + (i + 1)}>{Array.from({ length: c.puntos + 1 }, (_, n) => <button type="button" key={n} aria-pressed={s.puntos[i] === n} onClick={() => { const puntos = [...s.puntos]; puntos[i] = n; control.current.editar({ puntos }) }}>{c.puntos === 1 ? (n ? 'Cumple · 1' : 'No cumple · 0') : n + ' pt'}</button>)}</div></div>)}
-              <button type="button" className="btn btn-secondary" onClick={() => control.current.editar({ puntos: criterios.map(c => c.puntos) })}><CheckCheck size={16}/>Marcar todos como cumplidos</button>
-              <label className="form-label">Observación del jurado<textarea className="form-input" rows={3} maxLength={1500} value={s.comentario} onChange={e => control.current.editar({ comentario: e.target.value })}/></label>
-              <div className="jurado-plantillas">{['Respuesta parcial: falta desarrollar el criterio indicado.', 'Se acepta una expresión equivalente a la referencia.'].map(texto => <button type="button" key={texto} onClick={() => control.current.editar({ comentario: [s.comentario, texto].filter(Boolean).join(' ').slice(0, 1500) })}>{texto}</button>)}</div>
-            </fieldset>
-            <div className="jurado-guardar"><div><strong>{total} / {grupo.maximo}</strong><small>{s.puntos.filter(n => n !== null).length} de {criterios.length} criterios marcados</small></div><button className="btn btn-primary" disabled={s.ocupado || s.conflicto} onClick={() => control.current.guardar()}><Save size={18}/>{s.ocupado ? 'Procesando…' : s.commitPendiente ? 'Reintentar confirmación' : 'Guardar y siguiente'}</button></div>
-            <p className="jurado-borrador" role="status">{s.borrador || 'Los criterios comienzan sin puntaje. No se guarda una nota hasta confirmar.'}</p>
-            {s.item.pendiente && <details className="jurado-consulta"><summary><HelpCircle size={16}/>Dejar esta respuesta para consulta</summary><p>Conserva el borrador y la deja pendiente, sin asignarle cero.</p><label className="form-label">Motivo de consulta (opcional)<input className="form-input" maxLength={500} value={s.motivo} disabled={bloqueado} onChange={e => control.current.editar({ motivo: e.target.value })}/></label><button className="btn btn-secondary" disabled={bloqueado} onClick={() => control.current.consultar()}>Enviar a consulta y seguir</button></details>}
-            <div className="jurado-ia"><div><h3>Autocalificación</h3><p>Presupuesto total de Efesios: US$5. La propuesta no guarda ninguna nota.</p></div><button className="btn btn-secondary" disabled={bloqueado || s.ia || !s.item.pendiente} onClick={() => control.current.sugerir()}><Brain size={17}/>{s.ia ? 'Preparando propuesta…' : 'Pedir propuesta'}</button>
-              {s.sugerencia && <section className="jurado-propuesta"><p className="eyebrow">{s.sugerencia.modelo} · {s.sugerencia.cache ? 'Propuesta recuperada sin nueva generación' : 'Propuesta para revisión'}</p>{s.sugerencia.criterios.map(c => <div key={c.indice}><strong>Criterio {c.indice}: {c.puntos} puntos</strong><p>{c.evidencia && 'Evidencia: ' + c.evidencia}</p><p>{c.justificacion}</p></div>)}<p>{s.sugerencia.justificacion}</p><p>Disponible tras reservas: US${Number(s.sugerencia.disponible_usd).toFixed(2)}</p><button className="btn btn-secondary" disabled={bloqueado} onClick={() => control.current.aplicarSugerencia()}>Usar propuesta en el borrador</button></section>}
-            </div>
-          </>}
-        </section>
-      </div>}
-    </>}
+      <div className="etapa-actions">
+        <button className="btn btn-secondary" disabled={lote || generando || guardando || Boolean(sugerencia)} onClick={() => solicitar(respuesta)}><Brain size={16} />{generando ? 'Preparando propuesta…' : 'Pedir autocalificación'}</button>
+        <button className="btn btn-secondary" disabled={guardando} onClick={() => setEditando(!editando)}>{editando ? 'Ocultar corrección manual' : 'Calificar manualmente'}</button>
+      </div>
+      {propuesta?.error && <p className="alert alert-error" role="alert">{propuesta.error}</p>}
+      {sugerencia && <section className="jurado-propuesta">
+        <h4>Propuesta de autocalificación · {sugerencia.puntaje} / {pregunta.maximo}</h4>
+        <p>{sugerencia.justificacion}</p>
+        <ul>{sugerencia.criterios.map(c => <li key={c.indice}>
+          <strong>{criterios[c.indice - 1]?.criterio} · {c.puntos} pts</strong> {c.justificacion}
+        </li>)}</ul>
+        <div className="etapa-actions">
+          <button className="btn btn-primary" disabled={guardando || lote} onClick={() => confirmar(propuestaPuntos, sugerencia.justificacion.slice(0, 1500))}><Check size={16} />Aceptar sugerencia</button>
+          <button className="btn btn-secondary" disabled={guardando} onClick={() => { setPuntos(propuestaPuntos); setEditando(true) }}>Ajustar sugerencia</button>
+        </div>
+      </section>}
+      {editando && <form onSubmit={e => { e.preventDefault(); void confirmar(puntos, comentario) }}>
+        <fieldset className="jurado-criterios" disabled={guardando}>
+          <legend>Calificación por criterio</legend>
+          {criterios.map((criterio, i) => <label className="form-label" key={i}>{criterio.criterio}
+            <select className="form-input" required value={puntos[i] ?? ''} onChange={e => setPuntos(actuales => actuales.map((n, j) => j === i ? (e.target.value === '' ? null : Number(e.target.value)) : n))}>
+              <option value="">Elegir puntaje</option>
+              {Array.from({ length: criterio.puntos + 1 }, (_, n) => <option key={n} value={n}>{n} / {criterio.puntos}</option>)}
+            </select>
+          </label>)}
+          <label className="form-label">Observación del jurado<textarea className="form-input" rows={2} maxLength={1500} value={comentario} onChange={e => setComentario(e.target.value)} /></label>
+          <button className="btn btn-primary" disabled={lote || !validarPuntosRevision(puntos, pregunta)}><Save size={16} />{guardando ? 'Guardando…' : 'Guardar calificación'}</button>
+        </fieldset>
+      </form>}
+      {error && <p className="alert alert-error" role="alert">{error}</p>}
+    </div>
+  </article>
+}
+
+function CentroEvaluacion({ id, etapa }) {
+  const [estado, setEstado] = useState({ respuestas: null, sociedad: '', error: '' })
+  const [actualizacion, setActualizacion] = useState(0)
+  const [pagina, setPagina] = useState(0)
+  const [propuestas, setPropuestas] = useState({})
+  const [confirmarLote, setConfirmarLote] = useState(false)
+  const [lote, setLote] = useState(null)
+  const [mensajeLote, setMensajeLote] = useState('')
+  const [instancia] = useState(() => crypto.randomUUID())
+  const activo = useRef(false)
+  const solicitudes = useRef(new Set())
+
+  useEffect(() => {
+    activo.current = true
+    return () => { activo.current = false }
+  }, [])
+
+  useEffect(() => {
+    let vigente = true
+    cargarDatosSesion(supabase, etapa, id).then(datos => {
+      const sesion = sesionConSociedad(datos, id)
+      if (sesion.estado !== 'finalizado') throw new Error('Finaliza la sesión para empezar a calificar.')
+      if (vigente) setEstado({ respuestas: pendientesParaCalificar(datosVigentes(datos)), sociedad: sesion.sociedades?.nombre || 'Sociedad', error: '' })
+    }).catch(error => { if (vigente) setEstado({ respuestas: null, sociedad: '', error: error.message }) })
+    return () => { vigente = false }
+  }, [etapa, id, actualizacion])
+
+  const { respuestas, error, sociedad } = estado
+  const paginas = Math.max(1, Math.ceil((respuestas?.length || 0) / POR_PAGINA))
+  const actual = Math.min(pagina, paginas - 1)
+  const porSugerir = (respuestas || []).filter(r => !propuestas[r.id]?.datos && propuestas[r.id]?.estado !== 'cargando')
+
+  async function sugerir(respuesta) {
+    if (solicitudes.current.has(respuesta.id)) return false
+    solicitudes.current.add(respuesta.id)
+    setPropuestas(prev => ({ ...prev, [respuesta.id]: { estado: 'cargando' } }))
+    try {
+      const datos = await solicitarSugerencia(supabase, respuesta.id)
+      if (datos.respuesta_id !== respuesta.id || datos.revision !== respuesta.revision) throw new Error('La respuesta cambió. Actualiza la lista.')
+      if (activo.current) setPropuestas(prev => ({ ...prev, [respuesta.id]: { datos } }))
+      return true
+    } catch (err) {
+      if (activo.current) setPropuestas(prev => ({ ...prev, [respuesta.id]: { error: err.message } }))
+      return false
+    } finally {
+      solicitudes.current.delete(respuesta.id)
+    }
+  }
+
+  async function sugerirTodas() {
+    const cola = porSugerir
+    setConfirmarLote(false)
+    setMensajeLote('')
+    for (const [i, respuesta] of cola.entries()) {
+      if (!activo.current) return
+      setLote({ actual: i + 1, total: cola.length })
+      if (!await sugerir(respuesta)) {
+        if (activo.current) setMensajeLote('Se detuvo la autocalificación. Revisa el mensaje en la respuesta correspondiente.')
+        break
+      }
+    }
+    if (activo.current) setLote(null)
+  }
+
+  async function guardar(respuesta, puntos, comentario, solicitud) {
+    const { error } = await supabase.rpc('admin_revision_tarjeta_guardar', {
+      p_sesion: id, p_etapa: etapa.id, p_respuesta: respuesta.id, p_instancia: instancia,
+      p_revision: respuesta.revision, p_puntos: puntos, p_comentario: comentario, p_solicitud: solicitud,
+    })
+    if (error) throw error
+    setEstado(prev => ({ ...prev, respuestas: prev.respuestas?.filter(r => r.id !== respuesta.id) }))
+  }
+
+  return <><NavAdmin /><main className="admin-content calificacion-centro">
+    <header className="etapa-heading"><div>
+      <p className="eyebrow">{etapa.libro}</p><h1>Centro de Evaluación</h1>
+      {sociedad && <p>{sociedad} · {respuestas.length} respuestas pendientes</p>}
+    </div><Link className="btn btn-secondary" to={'/admin/sesion/' + id + '/resultados'}>Volver a resultados</Link></header>
+    {error && <p className="alert alert-error" role="alert">{error}</p>}
+    {!error && !respuestas && <p role="status">Cargando respuestas…</p>}
+    {(error || respuestas) && <div className="etapa-actions">
+      {respuestas?.length > 0 && <button className="btn btn-primary" disabled={Boolean(lote) || !porSugerir.length || Object.values(propuestas).some(p => p.estado === 'cargando')} onClick={() => setConfirmarLote(true)}>
+        <Brain size={16} />{lote ? 'Preparando ' + lote.actual + ' / ' + lote.total : 'Pedir autocalificación para todas'}
+      </button>}
+      <button className="btn btn-secondary" disabled={Boolean(lote)} onClick={() => { setPropuestas({}); setMensajeLote(''); setActualizacion(n => n + 1) }}>Actualizar</button>
+    </div>}
+    {mensajeLote && <p role="status">{mensajeLote}</p>}
+    {respuestas?.length === 0 && <section className="card etapa-empty"><h2>Todo calificado</h2><p>Esta sesión no tiene respuestas pendientes.</p></section>}
+    <div className="calificacion-lista">{respuestas?.slice(actual * POR_PAGINA, (actual + 1) * POR_PAGINA).map(r => <TarjetaCalificacion
+      key={r.id + ':' + r.revision} respuesta={r} propuesta={propuestas[r.id]} solicitar={sugerir} guardar={guardar} lote={Boolean(lote)}
+    />)}</div>
+    {paginas > 1 && <nav className="etapa-actions" aria-label="Páginas de respuestas">
+      <button className="btn btn-secondary" disabled={actual === 0} onClick={() => setPagina(actual - 1)}>Anterior</button>
+      <span>Página {actual + 1} de {paginas}</span>
+      <button className="btn btn-secondary" disabled={actual + 1 === paginas} onClick={() => setPagina(actual + 1)}>Siguiente</button>
+    </nav>}
+    {confirmarLote && <DialogoEtapa onClose={() => setConfirmarLote(false)}>
+      <h2 id="confirmar-etapa-titulo">Pedir autocalificación</h2>
+      <p>Se prepararán propuestas para {porSugerir.length} respuestas de esta sesión. Podrás revisarlas y confirmar cada nota.</p>
+      <div className="etapa-actions">
+        <button className="btn btn-secondary" onClick={() => setConfirmarLote(false)}>Cancelar</button>
+        <button className="btn btn-primary" onClick={sugerirTodas}>Preparar propuestas</button>
+      </div>
+    </DialogoEtapa>}
   </main></>
+}
+
+export default function CalificarSesion() {
+  const { id } = useParams()
+  const { etapa } = useEtapa()
+  return <CentroEvaluacion key={etapa.id + ':' + id} id={id} etapa={etapa} />
 }
