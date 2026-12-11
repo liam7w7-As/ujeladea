@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Download } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { cargarResumenEtapa } from '../../lib/etapas'
-import { calcularPremiacion } from '../../lib/premiacion'
+import { calcularPremiacion, prepararPremios } from '../../lib/premiacion'
 import { formatoNota } from '../../lib/modelo-efesios'
 import { useEtapa } from '../../context/etapa-context'
 import NavAdmin from '../../components/NavAdmin'
@@ -10,21 +11,51 @@ import Modal from '../../components/Modal'
 export default function Premiacion() {
   const { etapa, archivo } = useEtapa()
   const [estado,setEstado]=useState(null),[error,setError]=useState(''),[ocupado,setOcupado]=useState(false)
+  const [exportando,setExportando]=useState(false)
   const [pdf,setPdf]=useState(null),[nota,setNota]=useState(''),[comparado,setComparado]=useState(false),[confirmar,setConfirmar]=useState(false)
   const [persona,setPersona]=useState(null),[destino,setDestino]=useState(''),[motivo,setMotivo]=useState('')
   const cargar=useCallback(async()=>{
-    const [{data,error},datos]=await Promise.all([
+    const [{data,error},datos,exposiciones]=await Promise.all([
       supabase.rpc('admin_premiacion_resumen'),cargarResumenEtapa(supabase,etapa,archivo),
+      supabase.rpc('admin_exposiciones'),
     ])
-    if(error)throw error
-    return{resumen:data,datos}
+    if(error || exposiciones.error)throw error || exposiciones.error
+    return{resumen:data,datos,exposiciones:exposiciones.data}
   },[etapa,archivo])
   useEffect(()=>{let vigente=true;cargar().then(v=>{if(vigente)setEstado(v)}).catch(e=>{if(vigente)setError(e.message)});return()=>{vigente=false}},[cargar])
   const calculo=estado?calcularPremiacion(estado.resumen,estado.datos,etapa):null
   const historico=estado?.resumen.hebreos
+  async function exportarPremios() {
+    setExportando(true)
+    setError('')
+    try {
+      const [{ resumen, datos, exposiciones }, { crearPdfPremios }] = await Promise.all([cargar(), import('../../lib/pdf-premios')])
+      crearPdfPremios(prepararPremios(resumen, datos, etapa, exposiciones)).save('Premiacion_final_UJELADEA.pdf')
+    } catch (err) { setError('No se pudo preparar el PDF. ' + err.message) }
+    finally { setExportando(false) }
+  }
   async function ejecutar(fn) {
     setOcupado(true);setError('')
     try { await fn();setEstado(await cargar()) } catch(e) { setError(e.message) } finally { setOcupado(false) }
+  }
+  async function guardarExposicion(e, id) {
+    e.preventDefault()
+    const valor = new FormData(e.currentTarget).get('puntos').trim().replace(',', '.')
+    if (valor && (!/^\d+(\.\d+)?$/.test(valor) || !Number.isFinite(Number(valor)))) {
+      setError('Escribe una puntuación válida para la exposición.')
+      return
+    }
+    if (ocupado) return
+    setOcupado(true)
+    setError('')
+    try {
+      const { data, error } = await supabase.rpc('admin_exposicion_guardar', {
+        p_sociedad: id, p_nota: valor || null, p_anterior: estado.exposiciones[id] ?? null,
+      })
+      if (error) throw error
+      setEstado(prev => ({ ...prev, exposiciones: { ...prev.exposiciones, [id]: data.nota } }))
+    } catch (err) { setError(err.message) }
+    finally { setOcupado(false) }
   }
   async function seleccionarPdf(e) {
     const file=e.target.files?.[0];setPdf(null);setComparado(false)
@@ -59,10 +90,23 @@ export default function Premiacion() {
     return <div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Posición</th><th>{individual?'Participante':'Sociedad'}</th><th>Hebreos / 100</th><th>Efesios / 100</th><th>General / 100</th><th>Estado</th>{individual&&<th>Identidad</th>}</tr></thead><tbody>{filas.map(f=><tr key={f.id}><td>{f.posicion??'—'}</td><th scope="row">{f.nombre}</th><td>{notaVisible(f.hebreos)}</td><td>{notaVisible(f.efesios)}</td><td><strong>{notaVisible(f.total)}</strong></td><td>{f.motivo||'Ambas etapas'}</td>{individual&&<td><button className="btn btn-secondary" onClick={()=>{setPersona(f);setDestino(f.vinculo?f.vinculo.hebreos||'solo':'');setMotivo('')}}>{f.vinculo?'Revisar identidad':'Verificar identidad'}</button></td>}</tr>)}</tbody></table>{!filas.length&&<p>Todavía no hay resultados para este acumulado.</p>}</div>
   }
   return <><NavAdmin/><main className="admin-content">
-    <div className="etapa-heading"><div><p className="eyebrow">Hebreos + Efesios</p><h1>Premiación general</h1><p className="etapa-help">50 % de cada etapa. Hebreos conserva sus reglas V1 y Efesios sus reglas nuevas.</p></div></div>
+    <div className="etapa-heading"><div><p className="eyebrow">Hebreos + Efesios</p><h1>Premiación general</h1><p className="etapa-help">50 % de cada etapa. Hebreos conserva sus reglas V1 y Efesios sus reglas nuevas.</p></div>
+      <button className="btn btn-primary" disabled={!estado || exportando} onClick={exportarPremios}><Download size={17} />{exportando ? 'Preparando PDF…' : 'Premiación final (PDF)'}</button>
+    </div>
     {error&&<p className="alert alert-error" role="alert">{error}</p>}
     {!calculo?<p role="status">Cargando resultados preservados…</p>:<>
       <section className="etapa-aviso premiacion-avisos"><strong>{calculo.provisional?'Acumulado provisional':'Acumulado con etapas cerradas y PDF contrastado'}</strong><ul>{calculo.avisos.map(a=><li key={a}>{a}</li>)}</ul><p>Las notas ausentes no se convierten en cero. Los empates comparten posición. Las identidades se verifican manualmente.</p></section>
+      <section className="card tabla-resultados"><h2>Puntuaciones de exposición</h2>
+        <p className="etapa-help">Registra una puntuación por sociedad. La clasificación se calcula con el acumulado de los exámenes.</p>
+        <div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Sociedad</th><th>Puntaje registrado</th><th>Registrar o corregir</th></tr></thead><tbody>
+          {calculo.sociedades.map(s => <tr key={s.id}><th scope="row">{s.nombre}</th><td>{estado.exposiciones[s.id] ?? 'Pendiente'}</td><td>
+            <form className="etapa-actions" onSubmit={e => guardarExposicion(e, s.id)}>
+              <input key={estado.exposiciones[s.id] ?? ''} name="puntos" aria-label={'Puntuación de exposición de ' + s.nombre} className="form-input" style={{ width: '9rem' }} inputMode="decimal" maxLength={24} defaultValue={estado.exposiciones[s.id] ?? ''} disabled={ocupado} />
+              <button className="btn btn-secondary" disabled={ocupado}>Guardar</button>
+            </form>
+          </td></tr>)}
+        </tbody></table></div>
+      </section>
       <section className="card tabla-resultados"><h2>Acumulado de sociedades</h2><p className="etapa-help">Resultado V1 preservado de Hebreos y promedio individual de Efesios. Cada etapa aporta la mitad.</p>{tabla(calculo.sociedades)}</section>
       <section className="card tabla-resultados"><h2>Acumulado individual</h2><p className="etapa-help">Solo se acumulan las notas de la misma persona con ambas etapas. Quien solo rindió Efesios conserva su resultado de esa etapa.</p>{tabla(calculo.individuales,true)}</section>
       <section className="card tabla-resultados"><h2>Resultados preservados de Hebreos</h2><p className="etapa-help">Resumen tomado del archivo original. Se conservan puntos, máximo, descuentos y promedio V1; no se modifica el examen ni se habilita el acceso a sus preguntas.</p>

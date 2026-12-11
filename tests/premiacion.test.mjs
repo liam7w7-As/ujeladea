@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createTestDatabase, applyMigrations, asRole, adminClaims } from '../scripts/lib/local-database.mjs'
-import { calcularPremiacion } from '../src/lib/premiacion.js'
+import { calcularPremiacion, prepararPremios } from '../src/lib/premiacion.js'
 
 test('premiación: preserva V1, protege el resumen y verifica identidades sin modificar notas', async t => {
   const db=await createTestDatabase()
@@ -111,4 +111,15 @@ test('un PDF sin contrastar, notas pendientes o varias sesiones V1 impiden decla
   assert.equal(c.sociedades[0].total,null)
   assert.match(c.sociedades[0].motivo,/varias sesiones/)
   assert.equal(c.provisional,true)
+})
+
+test('el PDF de premios toma el acumulado de sociedades, los puestos por etapa y la exposición por separado',()=>{
+  const f=ejemplo()
+  f.resumen.hebreos.participantes[0].puntaje=80
+  f.resumen.hebreos.participantes.push({id:'h2',nombre:'Mayor puntaje V1',sociedad:'Sociedad',nota:70,puntaje:90,pendientes:0})
+  const p=prepararPremios(f.resumen,f.datos,f.etapa,{s:15.5})
+  assert.equal(p.campeonas[0].total,70)
+  assert.equal(p.etapas[0].jovenes[0].nombre,'Mayor puntaje V1')
+  assert.deepEqual(p.etapas[1].jovenes.map(j=>j.posicion),[1,1])
+  assert.deepEqual(p.notasExposicion,[{nombre:'Sociedad',nota:15.5}])
 })

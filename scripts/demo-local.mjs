@@ -39,6 +39,8 @@ rpcs.add('admin_examen_atender_ayuda')
 for (const nombre of ['admin_revision_resumen','admin_revision_siguiente','admin_revision_borrador','admin_revision_guardar']) rpcs.add(nombre)
 for (const nombre of ['admin_sesion_crear','admin_sesion_eliminar']) rpcs.add(nombre)
 rpcs.add('admin_participante_exclusion')
+rpcs.add('admin_exposiciones')
+rpcs.add('admin_exposicion_guardar')
 rpcs.add('admin_revision_tarjeta_guardar')
 for (const nombre of ['admin_moderacion_enlace','moderacion_entrar','moderacion_estado','moderacion_incidencias']) rpcs.add(nombre)
 async function rpc(nombre,args,claims,headers={}) {
