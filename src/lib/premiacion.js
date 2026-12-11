@@ -14,46 +14,19 @@ function posiciones(filas) {
 }
 
 export function prepararPremios(resumen, datos, etapa, exposiciones = {}) {
-  const ranking = rankingEtapa(datos)
-  const { sociedades } = calcularPremiacion(resumen, datos, etapa)
-  const { participantes } = resumen.hebreos
-  const ordenarHebreos = (a, b) => b.puntaje - a.puntaje || b.nota - a.nota
-  const historicos = participantes.toSorted(ordenarHebreos)
-  const corte = historicos[1]
-  const empateHistorico = historicos.some((joven, i) => i > 0 && i <= 2 && ordenarHebreos(historicos[i - 1], joven) === 0)
-
-  const etapas = [
-    {
-      nombre: 'Hebreos',
-      avisos: [
-        !resumen.validacion_pdf && 'Falta contrastar con el PDF original de Hebreos.',
-        participantes.some(p => p.pendientes > 0) && 'Hay calificaciones históricas pendientes.',
-        empateHistorico && 'Confirma el orden de los jóvenes empatados en el informe original de Hebreos.',
-      ].filter(Boolean),
-      jovenes: historicos.filter((j, i) => i < 2 || ordenarHebreos(j, corte) === 0).map((j, _, filas) => ({
-        posicion: filas.findIndex(e => ordenarHebreos(j, e) === 0) + 1,
-        nombre: j.nombre, detalle: j.sociedad, nota: j.nota, puntos: j.puntaje,
-      })),
-    },
-    {
-      nombre: 'Efesios',
-      avisos: [
-        etapa.estado !== 'cerrada' && 'La etapa todavía está abierta.',
-        ranking.metricasGlobales.pendientes > 0 && 'Quedan respuestas por calificar.',
-        ranking.provisional && etapa.estado === 'cerrada' && 'Hay resultados de sesiones por completar.',
-      ].filter(Boolean),
-      jovenes: (ranking.todosJovenes || []).filter(j => j.posicion <= 2).map(j => ({
-        posicion: j.posicion, nombre: j.nombre, detalle: j.sociedad, nota: j.efectividad, puntos: j.puntaje,
-      })),
-    },
-  ]
+  const calculo = calcularPremiacion(resumen, datos, etapa)
+  const { sociedades, individuales } = calculo
+  const candidatos = individuales.filter(j => j.posicion !== null)
+  const empateCorte = candidatos.length > 2 && candidatos[1].posicion === candidatos[2].posicion
+  const jovenes = empateCorte ? candidatos.filter(j => j.posicion < candidatos[1].posicion) : candidatos.slice(0, 2)
   const campeonas = sociedades.filter(s => s.posicion === 1)
   const avisos = [
-    sociedades.some(s => s.motivo === 'Revisar varias sesiones históricas' || s.motivo === 'Hay calificaciones pendientes') && 'Hay resultados de sociedades por verificar antes de definir el primer lugar.',
-    campeonas.length > 1 && 'Hay empate en el primer lugar del acumulado.',
+    ...calculo.avisos,
+    campeonas.length > 1 && 'Hay empate en el primer lugar de sociedades.',
+    empateCorte && 'Hay un empate en el corte de los dos premios individuales. Falta resolver qué nombre ocupa cada cupo.',
   ].filter(Boolean)
   const notasExposicion = sociedades.filter(s => exposiciones[s.id] != null).map(s => ({ nombre: s.nombre, nota: exposiciones[s.id] }))
-  return { etapas, campeonas, avisos, notasExposicion, provisional: avisos.length > 0 || etapas.some(e => e.avisos.length > 0) }
+  return { jovenes, campeonas, avisos, notasExposicion, provisional: avisos.length > 0 || jovenes.length < 2 }
 }
 
 // Hebreos ya llega con su resultado V1 congelado. No se recalifica ni se redondea otra vez.

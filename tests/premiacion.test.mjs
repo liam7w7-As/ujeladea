@@ -113,13 +113,26 @@ test('un PDF sin contrastar, notas pendientes o varias sesiones V1 impiden decla
   assert.equal(c.provisional,true)
 })
 
-test('el PDF de premios toma el acumulado de sociedades, los puestos por etapa y la exposición por separado',()=>{
+test('el PDF premia a los dos mejores jóvenes vinculados por su acumulado y separa la exposición',()=>{
   const f=ejemplo()
-  f.resumen.hebreos.participantes[0].puntaje=80
-  f.resumen.hebreos.participantes.push({id:'h2',nombre:'Mayor puntaje V1',sociedad:'Sociedad',nota:70,puntaje:90,pendientes:0})
-  const p=prepararPremios(f.resumen,f.datos,f.etapa,{s:15.5})
-  assert.equal(p.campeonas[0].total,70)
-  assert.equal(p.etapas[0].jovenes[0].nombre,'Mayor puntaje V1')
-  assert.deepEqual(p.etapas[1].jovenes.map(j=>j.posicion),[1,1])
-  assert.deepEqual(p.notasExposicion,[{nombre:'Sociedad',nota:15.5}])
+  f.resumen.hebreos.sociedades[0].nota=70
+  for (const q of f.datos.intento_preguntas) q.puntaje=100
+  for (const p of f.datos.participantes) p.puntaje_total=60
+  f.resumen.hebreos.participantes.push({id:'h2',nombre:'Otro joven',sociedad:'Sociedad',nota:70,puntajeMax:100,pendientes:0})
+  assert.deepEqual(prepararPremios(f.resumen,f.datos,f.etapa).jovenes,[])
+  f.resumen.vinculos=[{efesios:'e1',hebreos:'h1',revision:1},{efesios:'e2',hebreos:'h2',revision:1}]
+  const premios=prepararPremios(f.resumen,f.datos,f.etapa,{s:15.5})
+  assert.equal(premios.campeonas[0].total,65)
+  assert.deepEqual(premios.jovenes.map(j=>[j.posicion,j.total]),[[1,70],[2,65]])
+  assert.deepEqual(premios.notasExposicion,[{nombre:'Sociedad',nota:15.5}])
+
+  f.datos.participantes.push({...f.datos.participantes[1],id:'e3',nombre:'Tercer candidato'})
+  f.datos.intentos.push({id:'i3',participante_id:'e3',estado:'finalizado'})
+  f.datos.intento_preguntas.push({id:'q3',intento_id:'i3',puntaje:100})
+  f.resumen.hebreos.participantes.push({id:'h3',nombre:'Tercer candidato',nota:70,puntajeMax:100,pendientes:0})
+  f.resumen.vinculos.push({efesios:'e3',hebreos:'h3',revision:1})
+  const empate=prepararPremios(f.resumen,f.datos,f.etapa)
+  assert.deepEqual(empate.jovenes.map(j=>j.id),['e1'])
+  assert.match(empate.avisos.join(' '),/empate/)
+  assert.equal(empate.provisional,true)
 })
