@@ -108,7 +108,11 @@ export default function Premiacion() {
         </tbody></table></div>
       </section>
       <section className="card tabla-resultados"><h2>Acumulado de sociedades</h2><p className="etapa-help">Resultado V1 preservado de Hebreos y promedio individual de Efesios. Cada etapa aporta la mitad.</p>{tabla(calculo.sociedades)}</section>
-      <section className="card tabla-resultados"><h2>Acumulado individual</h2><p className="etapa-help">Solo se acumulan las notas de la misma persona con ambas etapas. Quien solo rindió Efesios conserva su resultado de esa etapa.</p>{tabla(calculo.individuales,true)}</section>
+      <section className="card tabla-resultados"><h2>Acumulado individual</h2>
+        <p className="etapa-help"><strong>{calculo.pendientesCalificacion}</strong> respuestas de Efesios sin calificar · <strong>{calculo.pendientesIdentidad}</strong> identidades por confirmar</p>
+        <p className="etapa-help">En <strong>Verificar identidad</strong>, elige el registro de la misma persona en Hebreos o confirma que participó solo en Efesios.</p>
+        {tabla(calculo.individuales,true)}
+      </section>
       <section className="card tabla-resultados"><h2>Resultados preservados de Hebreos</h2><p className="etapa-help">Resumen tomado del archivo original. Se conservan puntos, máximo, descuentos y promedio V1; no se modifica el examen ni se habilita el acceso a sus preguntas.</p>
         <div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Sociedad</th><th>Puntos / máximo V1</th><th>Porcentaje bruto</th><th>Descuento V1</th><th>Resultado V1 / 100</th></tr></thead><tbody>{historico.sociedades.map(h=><tr key={h.sesionId}><th scope="row">{h.sociedad}</th><td>{h.puntajeObtenido} / {h.puntajeMaximo}</td><td>{h.porcentajeBruto}</td><td>{h.penalizacionPorcentaje}</td><td>{h.nota}</td></tr>)}</tbody></table></div>
         <details><summary>Consultar las notas individuales preservadas</summary><div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Participante</th><th>Sociedad</th><th>Puntaje guardado</th><th>Máximo V1</th><th>Efectividad V1 / 100</th></tr></thead><tbody>{historico.participantes.map(h=><tr key={h.id}><th scope="row">{h.nombre}</th><td>{h.sociedad}</td><td>{h.puntaje}</td><td>{h.puntajeMax}</td><td>{h.nota}</td></tr>)}</tbody></table></div></details>

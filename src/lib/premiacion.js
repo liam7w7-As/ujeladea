@@ -62,11 +62,14 @@ export function calcularPremiacion(resumen, datos, etapa) {
       efesios:e?.efectividad ?? null,total:motivo?null:(h.nota+e.efectividad)/2,motivo,vinculo:v || null}
   }))
   const pendientesIdentidad=individuales.filter(p=>!p.vinculo).length
+  const pendientesCalificacion=ranking.metricasGlobales.pendientes ?? 0
   const avisos=[]
   if (!resumen.validacion_pdf) avisos.push('Falta contrastar Hebreos con el PDF de resultados original.')
-  if (etapa.estado!=='cerrada' || ranking.provisional) avisos.push('Efesios sigue abierto o tiene resultados pendientes.')
-  if (pendientesIdentidad) avisos.push(pendientesIdentidad+' identidades de Efesios requieren revisión.')
+  if (etapa.estado!=='cerrada') avisos.push('La etapa de Efesios sigue abierta.')
+  if (pendientesCalificacion) avisos.push('Respuestas de Efesios sin calificar: '+pendientesCalificacion+'.')
+  if (ranking.provisional && !pendientesCalificacion && etapa.estado==='cerrada') avisos.push('Hay sesiones de Efesios por finalizar.')
+  if (pendientesIdentidad) avisos.push('Participantes de Efesios por vincular con Hebreos o confirmar como participantes de una sola etapa: '+pendientesIdentidad+'.')
   if (sociedades.some(s=>s.motivo==='Revisar varias sesiones históricas' || s.motivo==='Hay calificaciones pendientes')) avisos.push('Hay resultados de sociedades que requieren revisión.')
   if (!sociedades.some(s=>s.total!==null)) avisos.push('Todavía no hay sociedades con resultados completos de ambas etapas.')
-  return {sociedades,individuales,pendientesIdentidad,avisos,provisional:avisos.length>0}
+  return {sociedades,individuales,pendientesIdentidad,pendientesCalificacion,avisos,provisional:avisos.length>0}
 }
