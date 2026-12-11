@@ -95,7 +95,7 @@ export default function Premiacion() {
     </div>
     {error&&<p className="alert alert-error" role="alert">{error}</p>}
     {!calculo?<p role="status">Cargando resultados preservados…</p>:<>
-      <section className="etapa-aviso premiacion-avisos"><strong>{calculo.provisional?'Acumulado provisional':'Acumulado con etapas cerradas y PDF contrastado'}</strong><ul>{calculo.avisos.map(a=><li key={a}>{a}</li>)}</ul><p>Las notas ausentes no se convierten en cero. Los empates comparten posición. Las identidades se verifican manualmente.</p></section>
+      <section className="etapa-aviso premiacion-avisos"><strong>{calculo.avisos.length?'Resultados provisionales':'Resultados con etapas cerradas y PDF contrastado'}</strong><ul>{calculo.avisos.map(a=><li key={a}>{a}</li>)}</ul><p>El PDF de premiación incluye al primer lugar individual de cada etapa.</p></section>
       <section className="card tabla-resultados"><h2>Puntuaciones de exposición</h2>
         <p className="etapa-help">Registra una puntuación por sociedad. La clasificación se calcula con el acumulado de los exámenes.</p>
         <div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Sociedad</th><th>Puntaje registrado</th><th>Registrar o corregir</th></tr></thead><tbody>
@@ -108,11 +108,11 @@ export default function Premiacion() {
         </tbody></table></div>
       </section>
       <section className="card tabla-resultados"><h2>Acumulado de sociedades</h2><p className="etapa-help">Resultado V1 preservado de Hebreos y promedio individual de Efesios. Cada etapa aporta la mitad.</p>{tabla(calculo.sociedades)}</section>
-      <section className="card tabla-resultados"><h2>Acumulado individual</h2>
+      <details className="card tabla-resultados"><summary>Consultar acumulado individual</summary>
         <p className="etapa-help"><strong>{calculo.pendientesCalificacion}</strong> respuestas de Efesios sin calificar · <strong>{calculo.pendientesIdentidad}</strong> identidades por confirmar</p>
         <p className="etapa-help">En <strong>Verificar identidad</strong>, elige el registro de la misma persona en Hebreos o confirma que participó solo en Efesios.</p>
         {tabla(calculo.individuales,true)}
-      </section>
+      </details>
       <section className="card tabla-resultados"><h2>Resultados preservados de Hebreos</h2><p className="etapa-help">Resumen tomado del archivo original. Se conservan puntos, máximo, descuentos y promedio V1; no se modifica el examen ni se habilita el acceso a sus preguntas.</p>
         <div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Sociedad</th><th>Puntos / máximo V1</th><th>Porcentaje bruto</th><th>Descuento V1</th><th>Resultado V1 / 100</th></tr></thead><tbody>{historico.sociedades.map(h=><tr key={h.sesionId}><th scope="row">{h.sociedad}</th><td>{h.puntajeObtenido} / {h.puntajeMaximo}</td><td>{h.porcentajeBruto}</td><td>{h.penalizacionPorcentaje}</td><td>{h.nota}</td></tr>)}</tbody></table></div>
         <details><summary>Consultar las notas individuales preservadas</summary><div className="tabla-scroll"><table className="etapa-results-table"><thead><tr><th>Participante</th><th>Sociedad</th><th>Puntaje guardado</th><th>Máximo V1</th><th>Efectividad V1 / 100</th></tr></thead><tbody>{historico.participantes.map(h=><tr key={h.id}><th scope="row">{h.nombre}</th><td>{h.sociedad}</td><td>{h.puntaje}</td><td>{h.puntajeMax}</td><td>{h.nota}</td></tr>)}</tbody></table></div></details>

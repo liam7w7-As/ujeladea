@@ -36,12 +36,12 @@ export function crearPdfPremios(premios) {
     y = doc.lastAutoTable.finalY + 12
   }
 
-  escribir('Hebreos y Efesios aportan 50 % cada uno al promedio de premiación.')
   if (premios.avisos.length) {
     escribir('Estado de los resultados', { destacado: true })
     for (const aviso of premios.avisos) escribir(aviso)
   }
   escribir('Sociedad campeona del acumulado', { destacado: true })
+  escribir('Hebreos y Efesios aportan 50 % cada uno al promedio de sociedades.')
   if (premios.campeonas.length) {
     tabla(['Sociedad', 'Hebreos / 100', 'Efesios / 100', 'Acumulado / 100'], premios.campeonas.map(s => [
       s.nombre, formatoNota(s.hebreos), formatoNota(s.efesios), formatoNota(s.total),
@@ -49,11 +49,10 @@ export function crearPdfPremios(premios) {
   } else escribir('Todavía no hay una sociedad con resultados completos para el acumulado.')
 
   if (y + 56 > doc.internal.pageSize.getHeight() - 16) { doc.addPage(); y = 20 }
-  escribir('Dos mejores jóvenes del acumulado', { destacado: true })
-  if (premios.jovenes.length) tabla(['Puesto', 'Participante', 'Sociedad', 'Hebreos / 100', 'Efesios / 100', 'Acumulado / 100'], premios.jovenes.map(j => [
-    String(j.posicion), j.nombre, j.sociedad, formatoNota(j.hebreos), formatoNota(j.efesios), formatoNota(j.total),
+  escribir('Primer lugar individual de cada etapa', { destacado: true })
+  tabla(['Etapa', 'Participante', 'Sociedad', 'Puntos', 'Nota / 100'], premios.jovenes.map(({ etapa, ganador }) => [
+    etapa, ganador?.nombre || 'Pendiente', ganador?.sociedad || '', ganador ? String(ganador.puntaje) : '', ganador ? formatoNota(ganador.nota) : '',
   ]))
-  if (premios.jovenes.length < 2) escribir('Cupos individuales pendientes de confirmar: ' + (2 - premios.jovenes.length) + '.')
   if (y + 48 > doc.internal.pageSize.getHeight() - 16) { doc.addPage(); y = 20 }
   escribir('Puntuaciones de exposición', { destacado: true })
   escribir('Registro separado. La premiación de sociedades se calcula al 100 % con los exámenes.')

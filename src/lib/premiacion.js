@@ -14,25 +14,31 @@ function posiciones(filas) {
 }
 
 export function prepararPremios(resumen, datos, etapa, exposiciones = {}) {
-  const calculo = calcularPremiacion(resumen, datos, etapa)
-  const { sociedades, individuales } = calculo
-  const candidatos = individuales.filter(j => j.posicion !== null)
-  const empateCorte = candidatos.length > 2 && candidatos[1].posicion === candidatos[2].posicion
-  const jovenes = empateCorte ? candidatos.filter(j => j.posicion < candidatos[1].posicion) : candidatos.slice(0, 2)
+  const ranking = rankingEtapa(datos)
+  const { sociedades, avisos: avisosAcumulado } = calcularPremiacion(resumen, datos, etapa, ranking)
+  const ordenarV1 = (a, b) => b.puntaje - a.puntaje || b.nota - a.nota
+  const [primeroV1, segundoV1] = resumen.hebreos.participantes.toSorted(ordenarV1)
+  const primerosV2 = (ranking.todosJovenes || []).filter(j => j.posicion === 1)
+  const empateV1 = primeroV1 && segundoV1 && ordenarV1(primeroV1, segundoV1) === 0
+  const [primeroV2] = primerosV2
+  const jovenes = [
+    { etapa: 'Hebreos', ganador: empateV1 ? null : primeroV1 },
+    { etapa: 'Efesios', ganador: primerosV2.length === 1 ? { ...primeroV2, nota: primeroV2.efectividad } : null },
+  ]
   const campeonas = sociedades.filter(s => s.posicion === 1)
   const avisos = [
-    ...calculo.avisos,
+    ...avisosAcumulado,
     campeonas.length > 1 && 'Hay empate en el primer lugar de sociedades.',
-    empateCorte && 'Hay un empate en el corte de los dos premios individuales. Falta resolver qué nombre ocupa cada cupo.',
+    empateV1 && 'Hay un empate por el primer lugar de Hebreos.',
+    primerosV2.length > 1 && 'Hay un empate por el primer lugar de Efesios.',
   ].filter(Boolean)
   const notasExposicion = sociedades.filter(s => exposiciones[s.id] != null).map(s => ({ nombre: s.nombre, nota: exposiciones[s.id] }))
-  return { jovenes, campeonas, avisos, notasExposicion, provisional: avisos.length > 0 || jovenes.length < 2 }
+  return { jovenes, campeonas, avisos, notasExposicion, provisional: avisos.length > 0 || jovenes.some(j => !j.ganador) }
 }
 
 // Hebreos ya llega con su resultado V1 congelado. No se recalifica ni se redondea otra vez.
-export function calcularPremiacion(resumen, datos, etapa) {
+export function calcularPremiacion(resumen, datos, etapa, ranking = rankingEtapa(datos)) {
   datos = datosVigentes(datos)
-  const ranking = rankingEtapa(datos)
   const anteriores = new Map()
   for (const h of resumen.hebreos.sociedades) {
     if (!anteriores.has(h.sociedadId)) anteriores.set(h.sociedadId,[])
@@ -68,8 +74,7 @@ export function calcularPremiacion(resumen, datos, etapa) {
   if (etapa.estado!=='cerrada') avisos.push('La etapa de Efesios sigue abierta.')
   if (pendientesCalificacion) avisos.push('Respuestas de Efesios sin calificar: '+pendientesCalificacion+'.')
   if (ranking.provisional && !pendientesCalificacion && etapa.estado==='cerrada') avisos.push('Hay sesiones de Efesios por finalizar.')
-  if (pendientesIdentidad) avisos.push('Participantes de Efesios por vincular con Hebreos o confirmar como participantes de una sola etapa: '+pendientesIdentidad+'.')
   if (sociedades.some(s=>s.motivo==='Revisar varias sesiones históricas' || s.motivo==='Hay calificaciones pendientes')) avisos.push('Hay resultados de sociedades que requieren revisión.')
   if (!sociedades.some(s=>s.total!==null)) avisos.push('Todavía no hay sociedades con resultados completos de ambas etapas.')
-  return {sociedades,individuales,pendientesIdentidad,pendientesCalificacion,avisos,provisional:avisos.length>0}
+  return {sociedades,individuales,pendientesIdentidad,pendientesCalificacion,avisos,provisional:avisos.length>0 || pendientesIdentidad>0}
 }
