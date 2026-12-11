@@ -8,6 +8,7 @@ import NavAdmin from '../../components/NavAdmin'
 import EtapaAviso from '../../components/EtapaAviso'
 import EstadoBadge from '../../components/EstadoBadge'
 import DialogoEtapa from '../../components/DialogoEtapa'
+import BotonResultadosGenerales from '../../components/BotonResultadosGenerales'
 
 export default function Dashboard() {
   const { etapa, archivo, soloLectura } = useEtapa()
@@ -34,7 +35,12 @@ export default function Dashboard() {
   const sesiones = estado.datos?.sesiones.toSorted((a, b) => new Date(b.created_at) - new Date(a.created_at)) || []
   return <><NavAdmin /><main className="admin-content">
     <EtapaAviso />
-    <div className="etapa-heading"><div><p className="eyebrow">{soloLectura ? 'Historial' : 'Organización'}</p><h1>Sesiones de {etapa.libro}</h1></div>{!soloLectura && <Link className="btn btn-primary" to="/admin/sesion/nueva"><Plus size={18} />Nueva sesión</Link>}</div>
+    <div className="etapa-heading"><div><p className="eyebrow">{soloLectura ? 'Historial' : 'Organización'}</p><h1>Sesiones de {etapa.libro}</h1></div>
+      <div className="etapa-actions">
+        {etapa.historica === false && <BotonResultadosGenerales etapa={etapa} archivo={archivo} />}
+        {!soloLectura && <Link className="btn btn-primary" to="/admin/sesion/nueva"><Plus size={18} />Nueva sesión</Link>}
+      </div>
+    </div>
     {estado.error ? <p className="alert alert-error" role="alert">{estado.error}</p> : !estado.datos ? <p role="status">Cargando sesiones…</p> :
       sesiones.length === 0 ? <section className="card etapa-empty"><Calendar size={40} /><h2>Todo listo para organizarte</h2><p>Esta etapa todavía no tiene sesiones. Su banco de preguntas se prepara por separado.</p><Link className="btn btn-secondary" to="/admin/preguntas">Preparar preguntas</Link></section> :
       <div className="etapa-session-list">{sesiones.map(s => {

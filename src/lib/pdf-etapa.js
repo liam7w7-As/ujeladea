@@ -10,7 +10,7 @@ export function crearDocumentoInformeEtapa(informe, { logo } = {}) {
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight()
   const M = 16, ancho = W - 2*M
   let y = 48
-  doc.setProperties({ title: 'Informe de etapa - ' + informe.etiqueta, author: 'UJELADEA', subject: informe.provisional ? 'Resultados provisionales' : 'Resultados archivados' })
+  doc.setProperties({ title: 'Resultados generales - ' + informe.etiqueta, author: 'UJELADEA', subject: informe.provisional ? 'Resultados provisionales' : 'Resultados archivados' })
   function cabecera() {
     doc.setFillColor(...bordO); doc.rect(0,0,W,35,'F')
     doc.setFillColor(...oro); doc.rect(0,35,W,1.5,'F')
@@ -47,14 +47,27 @@ export function crearDocumentoInformeEtapa(informe, { logo } = {}) {
     y=doc.lastAutoTable.finalY+9
   }
   cabecera()
-  titulo('Informe de la etapa para el jurado y la directiva')
+  titulo('Resultados generales de ' + informe.etapa.libro)
   const fecha = new Intl.DateTimeFormat('es-BO',{timeZone:'America/La_Paz',dateStyle:'long',timeStyle:'short'}).format(new Date(informe.emitidoAt))
   parrafo('Emitido: ' + fecha + ' (Bolivia). Código de etapa: ' + informe.etapa.codigo,8)
-  parrafo('Configuración de la etapa: ' + informe.etapa.cantidad_preguntas + ' preguntas por intento y ' + informe.etapa.tiempo_limite + ' minutos por sesión. El plazo es común a todos los dispositivos de la sala.')
   if (informe.motivos.length) {
     titulo('Estado de los resultados')
     for (const motivo of informe.motivos) parrafo('- ' + motivo)
   } else parrafo('Etapa cerrada. El informe se preparó con el archivo de esta etapa.')
+  titulo('Clasificación general de sociedades')
+  parrafo('Todas las sociedades evaluadas, ordenadas por el promedio de sus notas individuales sobre 100.',8)
+  if(!informe.sociedades.length) parrafo('Todavía no hay sociedades evaluadas.')
+  else tabla(['Pos.','Sociedad / iglesia','Evaluados','Puntos / máximo','Nota / 100','Pend.'],informe.sociedades.map((s,i)=>[
+    String(s.posicion??i+1),s.sociedad+'\n'+s.iglesia,String(s.rindieron),s.puntajeObtenido+' / '+s.puntajeMaximo,s.porcentaje.toFixed(2),String(s.pendientes),
+  ]),[12,58,23,34,29,22])
+  espacio(49)
+  titulo('Jóvenes con mejores resultados')
+  parrafo('Primeros diez del ranking individual de esta etapa. Las notas pendientes se muestran como parciales.',8)
+  if (!informe.jovenes.length) parrafo('Todavía no hay participantes evaluados en sesiones finalizadas.')
+  else tabla(['Pos.','Participante / sociedad','Puntos / máximo','Nota / 100','Pend.'],informe.jovenes.map((j,i)=>[
+    String(j.posicion??i+1),j.nombre+'\n'+j.sociedad,j.puntaje+' / '+j.maximo,j.maximo ? j.efectividad.toFixed(2) : 'N/D',String(j.pendientes),
+  ]),[12,89,30,29,18])
+  espacio(49)
   titulo('Participación y avance')
   const r = informe.resumen
   tabla(['Indicador','Cantidad','Indicador','Cantidad'],[
@@ -64,18 +77,6 @@ export function crearDocumentoInformeEtapa(informe, { logo } = {}) {
     ['Preguntas asignadas',String(r.asignadas),'Respuestas confirmadas',String(r.respondidas)],
     ['Preguntas sin responder',String(r.sinResponder),'Respuestas sin calificar',String(r.pendientes)],
   ],[64,25,64,25])
-  titulo('Rendimiento por sociedad')
-  parrafo('Promedio de las notas individuales sobre 100. Sin descuentos por alertas ni criterio de censo.',8)
-  if(!informe.sociedades.length) parrafo('Todavía no hay sociedades evaluadas.')
-  else tabla(['Pos.','Sociedad / iglesia','Evaluados','Puntos / máximo','Nota / 100','Pend.'],informe.sociedades.map((s,i)=>[
-    String(s.posicion??i+1),s.sociedad+'\n'+s.iglesia,String(s.rindieron),s.puntajeObtenido+' / '+s.puntajeMaximo,s.porcentaje.toFixed(2),String(s.pendientes),
-  ]),[12,58,23,34,29,22])
-  titulo('Hasta diez participantes según el orden actual')
-  parrafo('Solo se incluyen intentos de sesiones finalizadas. Una nota pendiente conserva su carácter parcial aunque aparezca en este listado.',8)
-  if (!informe.jovenes.length) parrafo('Todavía no hay participantes evaluados en sesiones finalizadas.')
-  else tabla(['Pos.','Participante / sociedad','Puntos / máximo','Efectividad','Duración','Pend.'],informe.jovenes.map((j,i)=>[
-    String(j.posicion??i+1),j.nombre+'\n'+j.sociedad,j.puntaje+' / '+j.maximo,j.maximo ? j.efectividad.toFixed(2)+' / 100' : 'N/D',j.duracion,String(j.pendientes),
-  ]),[12,66,30,26,26,18])
   espacio(100)
   titulo('Cómo interpretar este informe')
   for (const texto of informe.metodologia) parrafo(texto)

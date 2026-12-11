@@ -26,7 +26,7 @@ try {
   await expect(page.getByText('45 activas · 45 en total',{exact:true})).toBeVisible()
   await expect(page.getByText('El banco y las rúbricas están fijos durante la evaluación.',{exact:true})).toBeVisible()
   await page.getByRole('link',{name:'Ranking',exact:true}).click()
-  await expect(page.getByRole('button',{name:'Informe para el jurado'})).toBeEnabled()
+  await expect(page.getByRole('button',{name:'Resultados generales (PDF)'})).toBeEnabled()
   ok('el panel muestra sesiones, banco y ranking')
   await page.goto(origin+'/admin/sociedades')
   await expect(page.getByRole('heading',{name:'Gestión de Sociedades'})).toBeVisible()
